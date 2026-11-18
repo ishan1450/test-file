@@ -106,6 +106,49 @@ def get_leads(
     )
 
 
+def check_duplicate_lead(
+    db: Session,
+    phone: Optional[str] = None,
+    email: Optional[str] = None,
+    exclude_lead_id: Optional[int] = None,
+):
+    query = db.query(Lead)
+
+    if exclude_lead_id is not None:
+        query = query.filter(Lead.id != exclude_lead_id)
+
+    conditions = []
+
+    if phone and phone.strip():
+        conditions.append(Lead.phone == phone.strip())
+
+    if email and email.strip():
+        conditions.append(Lead.email.ilike(email.strip()))
+
+    if conditions:
+        duplicate = query.filter(or_(*conditions)).first()
+
+        if duplicate:
+            matched_fields = []
+
+            if phone and duplicate.phone == phone.strip():
+                matched_fields.append("phone number")
+
+            if email and duplicate.email and (
+                duplicate.email.lower() == email.strip().lower()
+            ):
+                matched_fields.append("email")
+
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "A lead with this contact information already exists.",
+                    "duplicate_lead_id": duplicate.id,
+                    "duplicate_lead_name": duplicate.full_name,
+                    "matched_fields": matched_fields,
+                },
+            )
+
 @router.post("", response_model=LeadResponse, status_code=status.HTTP_201_CREATED)
 def create_lead(
     lead_in: LeadCreate,
@@ -117,6 +160,13 @@ def create_lead(
     Agents can create leads, which are automatically assigned to themselves.
     Admins can manually assign an agent or assign via round-robin.
     """
+    
+    check_duplicate_lead(
+        db=db,
+        phone=lead_in.phone,
+        email=lead_in.email,
+    )
+
     lead = Lead(
         full_name=lead_in.full_name,
         phone=lead_in.phone,
@@ -302,6 +352,7 @@ def get_lead_details(
     return response
 
 
+
 @router.put("/{lead_id}", response_model=LeadResponse)
 def update_lead(
     lead_id: int,
@@ -314,23 +365,50 @@ def update_lead(
     Agents can only update their assigned leads and CANNOT reassign agents.
     """
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
+
     if not lead:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Lead not found"
+        )
 
     # Strict access check
-    if current_user.role == UserRole.AGENT.value and lead.assigned_agent_id != current_user.id:
+    if (
+        current_user.role == UserRole.AGENT.value
+        and lead.assigned_agent_id != current_user.id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access forbidden: You cannot modify leads that are not assigned to you",
         )
 
     # Prevent agents from attempting reassignment via payload
-    if current_user.role == UserRole.AGENT.value and lead_in.assigned_agent_id is not None:
+    if (
+        current_user.role == UserRole.AGENT.value
+        and lead_in.assigned_agent_id is not None
+    ):
         if lead_in.assigned_agent_id != lead.assigned_agent_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Agents are not permitted to reassign leads",
             )
+
+    # Check duplicate phone number and email before updating
+    check_duplicate_lead(
+        db=db,
+        phone=(
+            lead_in.phone
+            if lead_in.phone is not None and lead_in.phone != lead.phone
+            else None
+        ),
+        email=(
+            lead_in.email
+            if lead_in.email is not None
+            and lead_in.email.strip().lower() != (lead.email or "").strip().lower()
+            else None
+        ),
+        exclude_lead_id=lead.id,
+    )
 
     old_values = {}
     new_values = {}
@@ -349,8 +427,10 @@ def update_lead(
 
     for field in update_fields:
         val = getattr(lead_in, field)
+
         if val is not None:
             curr_val = getattr(lead, field)
+
             if curr_val != val:
                 old_values[field] = curr_val
                 new_values[field] = val
@@ -366,6 +446,7 @@ def update_lead(
     if lead_in.status is not None and lead_in.status != lead.status:
         old_status = lead.status
         lead.status = lead_in.status
+
         log_lead_activity(
             db=db,
             lead_id=lead.id,
@@ -377,9 +458,14 @@ def update_lead(
         )
 
     # Reassignment (Admin only)
-    if current_user.role == UserRole.ADMIN.value and lead_in.assigned_agent_id is not None:
+    if (
+        current_user.role == UserRole.ADMIN.value
+        and lead_in.assigned_agent_id is not None
+    ):
         if lead_in.assigned_agent_id != lead.assigned_agent_id:
-            reassign_lead_manually(db, lead, lead_in.assigned_agent_id, current_user)
+            reassign_lead_manually(
+                db, lead, lead_in.assigned_agent_id, current_user
+            )
 
     # General edit activity log
     if old_values:
@@ -394,9 +480,12 @@ def update_lead(
         )
 
     lead.updated_at = datetime.utcnow()
+
     db.commit()
     db.refresh(lead)
+
     return lead
+
 
 
 @router.post("/{lead_id}/archive", response_model=LeadResponse)

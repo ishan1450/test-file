@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { authService } from '../services/authService';
 import { ApiError } from '../services/api';
 
 export const Login: React.FC = () => {
@@ -14,6 +15,22 @@ export const Login: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState('');
   const submitInProgress = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    authService.getClaimAdminStatus()
+      .then((res) => {
+        if (active && res.available) {
+          navigate('/claim-admin', { replace: true });
+        }
+      })
+      .catch(() => {
+        // Ignore transient status check failures on login screen
+      });
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

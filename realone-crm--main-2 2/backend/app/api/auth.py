@@ -7,13 +7,95 @@ import jwt
 from app.db.database import get_db
 from app.models.user import User, UserRole, ApprovalStatus
 from app.models.meta_sync_log import MetaSyncLog
-from app.schemas.auth import LoginRequest, RefreshRequest, TokenResponse, InitialAdminSetupRequest
+from app.schemas.auth import (
+    LoginRequest,
+    RefreshRequest,
+    TokenResponse,
+    InitialAdminSetupRequest,
+    ClaimAdminRequest,
+)
 from app.schemas.user import UserRegister, UserResponse, UserReapply
 from app.core.security import verify_password, get_password_hash, create_access_token, create_refresh_token, decode_token
 from app.core.permissions import get_current_user
 from app.core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _build_token_response(user: User) -> TokenResponse:
+    """Issue fresh access and refresh tokens for an approved active user."""
+    access_token = create_access_token(subject=user.id, role=user.role)
+    refresh_token = create_refresh_token(subject=user.id, role=user.role)
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user_id=user.id,
+        role=user.role,
+        approval_status=user.approval_status,
+        full_name=user.full_name,
+        email=user.email,
+    )
+
+
+@router.get("/claim-admin-status")
+def claim_admin_status(db: Session = Depends(get_db)):
+    """Report whether the CRM currently has no admin so ownership can be claimed."""
+    admin_exists = db.query(User).filter(User.role == UserRole.ADMIN.value).first() is not None
+    return {"available": not admin_exists}
+
+
+@router.post("/claim-admin", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def claim_admin(payload: ClaimAdminRequest, db: Session = Depends(get_db)):
+    """Create and immediately sign in the first administrator when no admin exists."""
+    if len(payload.full_name.strip()) < 2:
+        raise HTTPException(status_code=422, detail="Enter a valid full name")
+
+    try:
+        if db.bind.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(741902631)"))
+
+        admin_exists = db.query(User).filter(User.role == UserRole.ADMIN.value).first()
+        if admin_exists:
+            raise HTTPException(
+                status_code=409,
+                detail="An administrator already exists. Please sign in instead.",
+            )
+
+        email = payload.email.lower()
+        if db.query(User).filter(User.email == email).first():
+            raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+        user = User(
+            full_name=payload.full_name.strip(),
+            email=email,
+            password_hash=get_password_hash(payload.password),
+            role=UserRole.ADMIN.value,
+            approval_status=ApprovalStatus.APPROVED.value,
+            is_active=True,
+            approved_at=datetime.utcnow(),
+        )
+        db.add(user)
+        db.flush()
+        db.add(MetaSyncLog(
+            integration_id=None,
+            external_lead_id=None,
+            event_type="ownership_claimed",
+            status="success",
+            attempt_count=1,
+            error_message=None,
+            payload={"claimed_by_email": email},
+        ))
+        db.commit()
+        db.refresh(user)
+        return _build_token_response(user)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.get("/initial-admin-status")
@@ -207,20 +289,7 @@ def login(login_data: LoginRequest, db: Session = Depends(get_db)):
             detail="Account not approved.",
         )
 
-    access_token = create_access_token(subject=user.id, role=user.role)
-    refresh_token = create_refresh_token(subject=user.id, role=user.role)
-
-    return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        token_type="bearer",
-        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        user_id=user.id,
-        role=user.role,
-        approval_status=user.approval_status,
-        full_name=user.full_name,
-        email=user.email,
-    )
+    return _build_token_response(user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -259,20 +328,7 @@ def refresh_token(refresh_data: RefreshRequest, db: Session = Depends(get_db)):
             detail="Account is no longer active or approved",
         )
 
-    new_access_token = create_access_token(subject=user.id, role=user.role)
-    new_refresh_token = create_refresh_token(subject=user.id, role=user.role)
-
-    return TokenResponse(
-        access_token=new_access_token,
-        refresh_token=new_refresh_token,
-        token_type="bearer",
-        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        user_id=user.id,
-        role=user.role,
-        approval_status=user.approval_status,
-        full_name=user.full_name,
-        email=user.email,
-    )
+    return _build_token_response(user)
 
 
 @router.get("/me", response_model=UserResponse)

@@ -1,18 +1,32 @@
 import { api } from './api';
 import { LoginPayload, RegisterPayload, TokenResponse, User } from '../types/auth';
 
+function persistSession(data: TokenResponse): void {
+  localStorage.setItem('access_token', data.access_token);
+  localStorage.setItem('refresh_token', data.refresh_token);
+  localStorage.setItem('user', JSON.stringify({
+    id: data.user_id,
+    full_name: data.full_name,
+    email: data.email,
+    role: data.role,
+    approval_status: data.approval_status,
+  }));
+}
+
 export const authService = {
   async login(payload: LoginPayload): Promise<TokenResponse> {
     const data = await api.post<TokenResponse>('/auth/login', payload);
-    localStorage.setItem('access_token', data.access_token);
-    localStorage.setItem('refresh_token', data.refresh_token);
-    localStorage.setItem('user', JSON.stringify({
-      id: data.user_id,
-      full_name: data.full_name,
-      email: data.email,
-      role: data.role,
-      approval_status: data.approval_status,
-    }));
+    persistSession(data);
+    return data;
+  },
+
+  async getClaimAdminStatus(): Promise<{ available: boolean }> {
+    return api.get<{ available: boolean }>('/auth/claim-admin-status');
+  },
+
+  async claimAdmin(payload: RegisterPayload): Promise<TokenResponse> {
+    const data = await api.post<TokenResponse>('/auth/claim-admin', payload);
+    persistSession(data);
     return data;
   },
 

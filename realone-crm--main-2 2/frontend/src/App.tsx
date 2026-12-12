@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import { Login } from './pages/Login';
+import { ClaimAdmin } from './pages/ClaimAdmin';
 import { InitialAdminSetup } from './pages/InitialAdminSetup';
 import { Register } from './pages/Register';
 import { PendingApproval } from './pages/PendingApproval';
@@ -16,6 +17,7 @@ import { Agents } from './pages/Agents';
 import { MetaSettings } from './pages/MetaSettings';
 import { Profile } from './pages/Profile';
 import { InitialCleanup } from './pages/InitialCleanup';
+import { TransferOwnership } from './pages/TransferOwnership';
 import { RefreshCw } from 'lucide-react';
 
 // Protected Route Guard
@@ -68,6 +70,7 @@ export function App() {
         <Routes>
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />
+          <Route path="/claim-admin" element={<ClaimAdmin />} />
           <Route path="/initial-admin-setup" element={<InitialAdminSetup />} />
           <Route path="/register" element={<Register />} />
           <Route path="/pending-approval" element={<PendingApproval />} />
@@ -119,6 +122,14 @@ export function App() {
               element={
                 <AdminRoute>
                   <InitialCleanup />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="transfer-ownership"
+              element={
+                <AdminRoute>
+                  <TransferOwnership />
                 </AdminRoute>
               }
             />

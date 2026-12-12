@@ -8,6 +8,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (payload: LoginPayload) => Promise<void>;
+  claimAdmin: (payload: RegisterPayload) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -66,6 +67,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const claimAdmin = async (payload: RegisterPayload) => {
+    setIsLoading(true);
+    try {
+      await authService.claimAdmin(payload);
+      const userData = await authService.getMe();
+      setUser(userData);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const register = async (payload: RegisterPayload) => {
     return authService.register(payload);
   };
@@ -83,6 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         login,
+        claimAdmin,
         register,
         logout,
         refreshUser: fetchCurrentUser,

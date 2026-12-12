@@ -4,15 +4,18 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.permissions import require_admin
+from app.core.security import verify_password
 from app.db.database import get_db
 from app.models.activity import LeadActivity
 from app.models.assignment_state import RoundRobinState
 from app.models.lead import Lead
 from app.models.meta_sync_log import MetaSyncLog
 from app.models.user import User, UserRole
+from app.schemas.auth import TransferOwnershipRequest
 
 router = APIRouter(prefix="/maintenance", tags=["Temporary Initial Maintenance"])
 META_IMPORT_LOCK_KEY = 741902632
+ADMIN_SETUP_LOCK_KEY = 741902631
 
 
 @router.post("/initial-cleanup")
@@ -79,6 +82,71 @@ def initial_cleanup(current_user: User = Depends(require_admin), db: Session = D
             "lead_activities_deleted": activity_count,
             "agents_deleted": deleted_agents,
             "admin_preserved": current_user.id,
+            "meta_integration_preserved": True,
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/transfer-ownership")
+def transfer_ownership(
+    payload: TransferOwnershipRequest,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Remove all administrator and agent accounts while preserving all leads,
+    lead activities, and Meta integration configuration so a new owner can claim admin.
+    """
+    if payload.confirmation.strip().upper() != "TRANSFER":
+        raise HTTPException(status_code=400, detail="Type TRANSFER to confirm ownership transfer.")
+
+    if not verify_password(payload.password, current_user.password_hash):
+        raise HTTPException(status_code=403, detail="Incorrect administrator password.")
+
+    try:
+        if db.bind.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": META_IMPORT_LOCK_KEY})
+            db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": ADMIN_SETUP_LOCK_KEY})
+
+        admins_deleted = db.query(User).filter(User.role == UserRole.ADMIN.value).count()
+        agents_deleted = db.query(User).filter(User.role == UserRole.AGENT.value).count()
+        leads_preserved = db.query(Lead).count()
+
+        # Safely detach user foreign keys so leads, activities, and Meta settings stay intact.
+        db.query(Lead).update(
+            {Lead.assigned_agent_id: None, Lead.created_by: None},
+            synchronize_session=False,
+        )
+        db.query(LeadActivity).update({LeadActivity.actor_id: None}, synchronize_session=False)
+        db.query(RoundRobinState).update({RoundRobinState.last_assigned_agent_id: None}, synchronize_session=False)
+        db.query(User).update({User.approved_by: None}, synchronize_session=False)
+
+        db.query(User).delete(synchronize_session=False)
+
+        db.add(MetaSyncLog(
+            integration_id=None,
+            external_lead_id=None,
+            event_type="ownership_transfer",
+            status="success",
+            attempt_count=1,
+            error_message=None,
+            payload={
+                "admins_deleted": admins_deleted,
+                "agents_deleted": agents_deleted,
+                "leads_preserved": leads_preserved,
+            },
+        ))
+        db.commit()
+        return {
+            "message": "All admin and agent accounts removed. Leads and Meta settings preserved.",
+            "admins_deleted": admins_deleted,
+            "agents_deleted": agents_deleted,
+            "leads_preserved": leads_preserved,
             "meta_integration_preserved": True,
         }
     except HTTPException:

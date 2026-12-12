@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ShieldCheck,
   UserCheck2,
+  KeyRound,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -33,6 +34,7 @@ export const DashboardLayout: React.FC = () => {
     { name: 'Account Approvals', path: '/approvals', icon: UserCheck },
     { name: 'Agents', path: '/agents', icon: Users },
     { name: 'Meta Lead Ads', path: '/meta', icon: Share2 },
+    { name: 'Transfer Ownership', path: '/transfer-ownership', icon: KeyRound },
     { name: 'Profile', path: '/profile', icon: UserIcon },
   ];
 

@@ -1,4 +1,6 @@
 import pytest
+from app.models.lead import Lead
+from app.models.activity import LeadActivity
 from app.models.user import User, UserRole, ApprovalStatus
 from app.core.security import create_access_token
 
@@ -179,4 +181,107 @@ def test_rejected_agent_never_in_active_agents_list(client, admin_token, pending
     assert agents_resp.status_code == 200
     agent_ids = [a["id"] for a in agents_resp.json()]
     assert pending_user.id not in agent_ids
+
+
+def test_transfer_ownership_removes_all_users_preserves_leads_and_allows_first_claim(
+    client, admin_token, admin_user, agent1_user, pending_user, db
+):
+    # Create a lead and activity assigned to agent1 / created by admin
+    lead = Lead(
+        full_name="Preserved Lead",
+        phone="+15551112222",
+        email="preserved@example.com",
+        source="Facebook Lead Ads",
+        assigned_agent_id=agent1_user.id,
+        created_by=admin_user.id,
+        status="New",
+    )
+    db.add(lead)
+    db.flush()
+    activity = LeadActivity(
+        lead_id=lead.id,
+        actor_id=admin_user.id,
+        activity_type="LEAD_CREATED",
+        description="Lead created before transfer",
+    )
+    db.add(activity)
+    db.commit()
+
+    # Claim is unavailable while an admin exists
+    assert client.get("/api/v1/auth/claim-admin-status").json() == {"available": False}
+
+    # Wrong confirmation or wrong password rejected
+    bad_confirm = client.post(
+        "/api/v1/maintenance/transfer-ownership",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"password": "Password123!", "confirmation": "NO"},
+    )
+    assert bad_confirm.status_code == 400
+
+    bad_pw = client.post(
+        "/api/v1/maintenance/transfer-ownership",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"password": "WrongPassword", "confirmation": "TRANSFER"},
+    )
+    assert bad_pw.status_code == 403
+
+    # Valid transfer removes all admins and agents, keeps leads & activities
+    transfer_resp = client.post(
+        "/api/v1/maintenance/transfer-ownership",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"password": "Password123!", "confirmation": "TRANSFER"},
+    )
+    assert transfer_resp.status_code == 200
+    body = transfer_resp.json()
+    assert body["admins_deleted"] == 1
+    assert body["agents_deleted"] == 2
+    assert body["leads_preserved"] == 1
+    assert body["meta_integration_preserved"] is True
+
+    assert db.query(User).count() == 0
+    preserved_lead = db.query(Lead).filter(Lead.id == lead.id).first()
+    assert preserved_lead is not None
+    assert preserved_lead.assigned_agent_id is None
+    assert preserved_lead.created_by is None
+    assert db.query(LeadActivity).filter(LeadActivity.lead_id == lead.id).count() == 1
+
+    # Claim is now available
+    assert client.get("/api/v1/auth/claim-admin-status").json() == {"available": True}
+
+    # First person to claim becomes admin and receives tokens immediately
+    claim_resp = client.post(
+        "/api/v1/auth/claim-admin",
+        json={
+            "full_name": "Client Owner",
+            "email": "client.owner@example.com",
+            "password": "ClientPassword123!",
+            "confirm_password": "ClientPassword123!",
+        },
+    )
+    assert claim_resp.status_code == 201
+    claim_data = claim_resp.json()
+    assert claim_data["role"] == "admin"
+    assert "access_token" in claim_data
+
+    # Second person cannot claim admin anymore
+    assert client.get("/api/v1/auth/claim-admin-status").json() == {"available": False}
+    second_claim = client.post(
+        "/api/v1/auth/claim-admin",
+        json={
+            "full_name": "Second Person",
+            "email": "second@example.com",
+            "password": "SecondPassword123!",
+            "confirm_password": "SecondPassword123!",
+        },
+    )
+    assert second_claim.status_code == 409
+
+    # New admin can view the preserved lead
+    leads_resp = client.get(
+        "/api/v1/leads",
+        headers={"Authorization": f"Bearer {claim_data['access_token']}"},
+    )
+    assert leads_resp.status_code == 200
+    assert any(item["id"] == lead.id for item in leads_resp.json()["items"])
+
 

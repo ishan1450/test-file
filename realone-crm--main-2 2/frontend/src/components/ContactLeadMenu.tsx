@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Phone, MessageCircle, ChevronDown } from 'lucide-react';
+import { Phone, MessageCircle, ChevronDown, Copy, Check } from 'lucide-react';
 
 interface ContactLeadMenuProps {
   leadName: string;
@@ -34,9 +34,11 @@ export const ContactLeadMenu: React.FC<ContactLeadMenuProps> = ({
   compact = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const { telHref, whatsappHref, displayPhone } = buildContactLinks(phone);
   const isDisabled = !telHref && !whatsappHref;
@@ -72,12 +74,52 @@ export const ContactLeadMenu: React.FC<ContactLeadMenuProps> = ({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) setCopied(false);
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyNumber = async () => {
+    if (!telHref) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(displayPhone);
+      } else {
+        const el = document.createElement('textarea');
+        el.value = displayPhone;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setIsOpen(false);
+      }, 700);
+    } catch {
+      // Clipboard access denied
+    }
+  };
+
   const toggleMenu = () => {
     if (isDisabled) return;
     if (!isOpen && buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect();
       const menuWidth = 208;
-      const estimatedHeight = 124;
+      const estimatedHeight = 172;
       const openUpward = window.innerHeight - rect.bottom < estimatedHeight + 12;
 
       setMenuPos({
@@ -148,6 +190,26 @@ export const ContactLeadMenu: React.FC<ContactLeadMenuProps> = ({
                 <p className="text-[10px] text-slate-400">Open chat on WhatsApp</p>
               </div>
             </a>
+          )}
+
+          {telHref && (
+            <button
+              type="button"
+              onClick={handleCopyNumber}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors text-left"
+            >
+              {copied ? (
+                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <Copy className="w-4 h-4 text-slate-500 shrink-0" />
+              )}
+              <div>
+                <p className="font-semibold">{copied ? 'Copied!' : 'Copy Number'}</p>
+                <p className="text-[10px] text-slate-400">
+                  {copied ? 'Saved to clipboard' : 'Copy phone to clipboard'}
+                </p>
+              </div>
+            </button>
           )}
         </div>
       )}

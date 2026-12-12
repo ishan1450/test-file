@@ -25,6 +25,7 @@ import { userService } from '../services/userService';
 import { LeadDetail, LeadStatus, LEAD_STATUS_OPTIONS } from '../types/lead';
 import { User as UserType } from '../types/auth';
 import { LeadModal } from '../components/LeadModal';
+import { ContactLeadMenu } from '../components/ContactLeadMenu';
 
 const STATUS_OPTIONS = LEAD_STATUS_OPTIONS;
 
@@ -150,6 +151,8 @@ export const LeadDetails: React.FC = () => {
         </Link>
 
         <div className="flex items-center gap-2">
+          <ContactLeadMenu leadName={lead.full_name} phone={lead.phone} />
+
           {role === 'admin' && (
             <button
               onClick={handleArchiveToggle}

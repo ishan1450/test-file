@@ -21,6 +21,7 @@ import { userService } from '../services/userService';
 import { Lead, LeadFilterParams, LEAD_STATUS_OPTIONS } from '../types/lead';
 import { User } from '../types/auth';
 import { LeadModal } from '../components/LeadModal';
+import { ContactLeadMenu } from '../components/ContactLeadMenu';
 
 const STATUS_BADGES: Record<string, { bg: string; text: string; dot: string }> = {
   New: { bg: 'bg-blue-50 text-blue-700 border-blue-200', text: 'text-blue-700', dot: 'bg-blue-500' },
@@ -381,6 +382,12 @@ export const Leads: React.FC = () => {
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <ContactLeadMenu
+                            leadName={lead.full_name}
+                            phone={lead.phone}
+                            compact
+                          />
+
                           <Link
                             to={`/leads/${lead.id}`}
                             className="p-1 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded"

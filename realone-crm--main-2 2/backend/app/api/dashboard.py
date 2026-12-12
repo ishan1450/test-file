@@ -13,6 +13,18 @@ from app.core.permissions import get_current_user
 router = APIRouter(prefix="/dashboard", tags=["Dashboard & Reports"])
 
 
+def _count_stage_metrics(base_query) -> Dict[str, int]:
+    """Count active leads across lifecycle stages (including legacy status values)."""
+    return {
+        "total_leads": base_query.count(),
+        "new_leads": base_query.filter(Lead.status == "New").count(),
+        "qualified_leads": base_query.filter(Lead.status.in_(["Interested", "Qualified"])).count(),
+        "negotiation_leads": base_query.filter(Lead.status.in_(["Following", "Negotiation"])).count(),
+        "won_leads": base_query.filter(Lead.status.in_(["Deal closed", "Won"])).count(),
+        "lost_leads": base_query.filter(Lead.status.in_(["Not interested", "Lost"])).count(),
+    }
+
+
 @router.get("/stats")
 def get_dashboard_stats(
     current_user: User = Depends(get_current_user),
@@ -25,13 +37,9 @@ def get_dashboard_stats(
     """
     if current_user.role == UserRole.ADMIN.value:
         # 1. Total and status metrics across company
-        total_leads = db.query(Lead).filter(Lead.archived_at.is_(None)).count()
-        new_leads = db.query(Lead).filter(Lead.archived_at.is_(None), Lead.status == "New").count()
-        qualified_leads = db.query(Lead).filter(Lead.archived_at.is_(None), Lead.status == "Qualified").count()
-        negotiation_leads = db.query(Lead).filter(Lead.archived_at.is_(None), Lead.status == "Negotiation").count()
-        won_leads = db.query(Lead).filter(Lead.archived_at.is_(None), Lead.status == "Won").count()
-        lost_leads = db.query(Lead).filter(Lead.archived_at.is_(None), Lead.status == "Lost").count()
-        unassigned_leads = db.query(Lead).filter(Lead.archived_at.is_(None), Lead.assigned_agent_id.is_(None)).count()
+        admin_base_query = db.query(Lead).filter(Lead.archived_at.is_(None))
+        stage_counts = _count_stage_metrics(admin_base_query)
+        unassigned_leads = admin_base_query.filter(Lead.assigned_agent_id.is_(None)).count()
 
         # 2. User metrics
         active_agents = db.query(User).filter(
@@ -120,12 +128,7 @@ def get_dashboard_stats(
 
         return {
             "role": "admin",
-            "total_leads": total_leads,
-            "new_leads": new_leads,
-            "qualified_leads": qualified_leads,
-            "negotiation_leads": negotiation_leads,
-            "won_leads": won_leads,
-            "lost_leads": lost_leads,
+            **stage_counts,
             "unassigned_leads": unassigned_leads,
             "active_agent_count": active_agents,
             "pending_registrations": pending_registrations,
@@ -144,12 +147,7 @@ def get_dashboard_stats(
             Lead.archived_at.is_(None),
         )
 
-        total_leads = base_query.count()
-        new_leads = base_query.filter(Lead.status == "New").count()
-        qualified_leads = base_query.filter(Lead.status == "Qualified").count()
-        negotiation_leads = base_query.filter(Lead.status == "Negotiation").count()
-        won_leads = base_query.filter(Lead.status == "Won").count()
-        lost_leads = base_query.filter(Lead.status == "Lost").count()
+        stage_counts = _count_stage_metrics(base_query)
 
         # Status distribution for this agent
         status_counts = (
@@ -212,12 +210,7 @@ def get_dashboard_stats(
 
         return {
             "role": "agent",
-            "total_leads": total_leads,
-            "new_leads": new_leads,
-            "qualified_leads": qualified_leads,
-            "negotiation_leads": negotiation_leads,
-            "won_leads": won_leads,
-            "lost_leads": lost_leads,
+            **stage_counts,
             "leads_by_status": leads_by_status,
             "leads_by_source": leads_by_source,
             "recent_leads": recent_leads_list,

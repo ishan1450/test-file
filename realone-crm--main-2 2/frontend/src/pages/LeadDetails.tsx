@@ -22,11 +22,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { leadService } from '../services/leadService';
 import { userService } from '../services/userService';
-import { LeadDetail, LeadStatus } from '../types/lead';
+import { LeadDetail, LeadStatus, LEAD_STATUS_OPTIONS } from '../types/lead';
 import { User as UserType } from '../types/auth';
 import { LeadModal } from '../components/LeadModal';
 
-const STATUS_OPTIONS: LeadStatus[] = ['New', 'Contacted', 'Qualified', 'Negotiation', 'Won', 'Lost'];
+const STATUS_OPTIONS = LEAD_STATUS_OPTIONS;
 
 export const LeadDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();

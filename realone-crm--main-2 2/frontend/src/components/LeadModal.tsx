@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Building2, AlertCircle } from 'lucide-react';
-import { Lead, LeadCreatePayload, LeadStatus } from '../types/lead';
+import { Lead, LeadCreatePayload, LeadStatus, LEAD_STATUS_OPTIONS } from '../types/lead';
 import { User } from '../types/auth';
 import { leadService } from '../services/leadService';
 import { useAuth } from '../context/AuthContext';
@@ -155,12 +155,14 @@ export const LeadModal: React.FC<LeadModalProps> = ({ lead, agents, onClose, onS
                 onChange={(e) => setStatus(e.target.value as LeadStatus)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="New">New</option>
-                <option value="Contacted">Contacted</option>
-                <option value="Qualified">Qualified</option>
-                <option value="Negotiation">Negotiation</option>
-                <option value="Won">Won</option>
-                <option value="Lost">Lost</option>
+                {LEAD_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+                {lead?.status && !(LEAD_STATUS_OPTIONS as readonly string[]).includes(lead.status) && (
+                  <option value={lead.status}>{lead.status}</option>
+                )}
               </select>
             </div>
 

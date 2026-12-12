@@ -18,17 +18,17 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { leadService } from '../services/leadService';
 import { userService } from '../services/userService';
-import { Lead, LeadFilterParams } from '../types/lead';
+import { Lead, LeadFilterParams, LEAD_STATUS_OPTIONS } from '../types/lead';
 import { User } from '../types/auth';
 import { LeadModal } from '../components/LeadModal';
 
 const STATUS_BADGES: Record<string, { bg: string; text: string; dot: string }> = {
   New: { bg: 'bg-blue-50 text-blue-700 border-blue-200', text: 'text-blue-700', dot: 'bg-blue-500' },
-  Contacted: { bg: 'bg-sky-50 text-sky-700 border-sky-200', text: 'text-sky-700', dot: 'bg-sky-500' },
-  Qualified: { bg: 'bg-purple-50 text-purple-700 border-purple-200', text: 'text-purple-700', dot: 'bg-purple-500' },
-  Negotiation: { bg: 'bg-amber-50 text-amber-700 border-amber-200', text: 'text-amber-700', dot: 'bg-amber-500' },
-  Won: { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500' },
-  Lost: { bg: 'bg-rose-50 text-rose-700 border-rose-200', text: 'text-rose-700', dot: 'bg-rose-500' },
+  Following: { bg: 'bg-sky-50 text-sky-700 border-sky-200', text: 'text-sky-700', dot: 'bg-sky-500' },
+  'Not picking up': { bg: 'bg-amber-50 text-amber-700 border-amber-200', text: 'text-amber-700', dot: 'bg-amber-500' },
+  Interested: { bg: 'bg-purple-50 text-purple-700 border-purple-200', text: 'text-purple-700', dot: 'bg-purple-500' },
+  'Not interested': { bg: 'bg-rose-50 text-rose-700 border-rose-200', text: 'text-rose-700', dot: 'bg-rose-500' },
+  'Deal closed': { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500' },
 };
 
 export const Leads: React.FC = () => {
@@ -239,12 +239,11 @@ export const Leads: React.FC = () => {
             className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
           >
             <option value="">All Statuses</option>
-            <option value="New">New</option>
-            <option value="Contacted">Contacted</option>
-            <option value="Qualified">Qualified</option>
-            <option value="Negotiation">Negotiation</option>
-            <option value="Won">Won</option>
-            <option value="Lost">Lost</option>
+            {LEAD_STATUS_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
           </select>
 
           {/* Source Filter */}

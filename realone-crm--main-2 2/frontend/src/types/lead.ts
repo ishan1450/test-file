@@ -1,10 +1,13 @@
-export type LeadStatus =
-  | 'New'
-  | 'Contacted'
-  | 'Qualified'
-  | 'Negotiation'
-  | 'Won'
-  | 'Lost';
+export const LEAD_STATUS_OPTIONS = [
+  'New',
+  'Following',
+  'Not picking up',
+  'Interested',
+  'Not interested',
+  'Deal closed',
+] as const;
+
+export type LeadStatus = (typeof LEAD_STATUS_OPTIONS)[number];
 
 export type LeadSource =
   | 'Facebook Lead Ads'

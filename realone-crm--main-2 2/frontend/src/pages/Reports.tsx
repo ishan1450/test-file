@@ -76,9 +76,9 @@ export const Reports: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Overall Conversion (Won Deals)</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Overall Conversion (Deal Closed)</span>
             <p className="text-3xl font-extrabold text-emerald-600 mt-1">{winRate}%</p>
-            <span className="text-[11px] text-slate-400 mt-0.5 block">{adminStats?.won_leads} closed won leads</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">{adminStats?.won_leads} closed deals</span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <Award className="w-6 h-6" />
@@ -91,7 +91,7 @@ export const Reports: React.FC = () => {
             <p className="text-3xl font-extrabold text-blue-600 mt-1">
               {(adminStats?.qualified_leads || 0) + (adminStats?.negotiation_leads || 0)}
             </p>
-            <span className="text-[11px] text-slate-400 mt-0.5 block">Qualified + Negotiation stages</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">Interested + Following stages</span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
             <TrendingUp className="w-6 h-6" />

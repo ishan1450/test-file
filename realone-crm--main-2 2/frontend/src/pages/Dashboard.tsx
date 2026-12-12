@@ -18,11 +18,11 @@ import { DashboardStats, AdminDashboardStats, AgentDashboardStats } from '../typ
 
 const STATUS_COLORS: Record<string, string> = {
   New: '#3b82f6',
-  Contacted: '#0ea5e9',
-  Qualified: '#8b5cf6',
-  Negotiation: '#f59e0b',
-  Won: '#10b981',
-  Lost: '#ef4444',
+  Following: '#0ea5e9',
+  'Not picking up': '#f59e0b',
+  Interested: '#8b5cf6',
+  'Not interested': '#ef4444',
+  'Deal closed': '#10b981',
 };
 
 export const Dashboard: React.FC = () => {
@@ -154,7 +154,7 @@ export const Dashboard: React.FC = () => {
           </div>
 
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Qualified</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Interested</span>
             <div className="flex items-baseline justify-between mt-2">
               <span className="text-2xl font-bold text-purple-600">{adminStats.qualified_leads}</span>
               <TrendingUp className="w-4 h-4 text-purple-500" />
@@ -163,7 +163,7 @@ export const Dashboard: React.FC = () => {
           </div>
 
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Deals Won</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Deal Closed</span>
             <div className="flex items-baseline justify-between mt-2">
               <span className="text-2xl font-bold text-emerald-600">{adminStats.won_leads}</span>
               <Award className="w-4 h-4 text-emerald-500" />
@@ -345,7 +345,7 @@ export const Dashboard: React.FC = () => {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Qualified</span>
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Interested</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-purple-600">{agentStats.qualified_leads}</span>
             <TrendingUp className="w-4 h-4 text-purple-500" />
@@ -353,7 +353,7 @@ export const Dashboard: React.FC = () => {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Closed Won</span>
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Deal Closed</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-emerald-600">{agentStats.won_leads}</span>
             <Award className="w-4 h-4 text-emerald-500" />

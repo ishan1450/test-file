@@ -22,7 +22,12 @@ from app.schemas.meta import (
 from app.core.permissions import require_admin
 from app.core.config import settings
 from app.services.meta_service import MetaGraphService
-from app.services.import_service import import_historical_meta_leads, process_single_meta_lead
+from app.services.import_service import (
+    import_historical_meta_leads,
+    import_extra_meta_accounts,
+    get_extra_meta_accounts,
+    process_single_meta_lead,
+)
 
 router = APIRouter(prefix="/meta", tags=["Meta Integration"])
 
@@ -254,16 +259,47 @@ async def sync_now(
     db: Session = Depends(get_db),
 ):
     """
-    Sync Now action: Triggers lead synchronization for configured forms.
+    Sync Now action: Triggers lead synchronization for configured DB and env-var Meta Pages.
     """
     integration = _get_or_create_integration(db)
-    if not integration.is_connected or not integration.access_token:
+    has_db_connection = bool(integration.is_connected and integration.access_token)
+    extra_accounts = get_extra_meta_accounts()
+
+    if not has_db_connection and not extra_accounts:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Meta integration is not connected",
         )
 
-    return await import_historical_meta_leads(db=db, integration=integration)
+    combined = {
+        "total_discovered": 0,
+        "successfully_imported": 0,
+        "duplicates_skipped": 0,
+        "failed": 0,
+        "completion_time_seconds": 0.0,
+        "errors": [],
+    }
+
+    if has_db_connection:
+        db_res = await import_historical_meta_leads(db=db, integration=integration)
+        for key in ("total_discovered", "successfully_imported", "duplicates_skipped", "failed"):
+            combined[key] += db_res[key]
+        combined["completion_time_seconds"] += db_res["completion_time_seconds"]
+        combined["errors"].extend(db_res["errors"])
+
+    if extra_accounts:
+        extra_res = await import_extra_meta_accounts(
+            db=db,
+            skip_page_id=integration.page_id if has_db_connection else None,
+        )
+        for key in ("total_discovered", "successfully_imported", "duplicates_skipped", "failed"):
+            combined[key] += extra_res[key]
+        combined["completion_time_seconds"] = round(
+            combined["completion_time_seconds"] + extra_res["completion_time_seconds"], 2
+        )
+        combined["errors"].extend(extra_res["errors"])
+
+    return combined
 
 
 @router.get("/logs", response_model=List[MetaSyncLogResponse])

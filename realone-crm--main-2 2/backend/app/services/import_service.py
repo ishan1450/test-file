@@ -1,3 +1,4 @@
+import json
 import time
 from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
@@ -5,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import text
 
+from app.core.config import settings
 from app.models.lead import Lead
 from app.models.meta_integration import MetaIntegration
 from app.models.meta_sync_log import MetaSyncLog
@@ -220,23 +222,62 @@ def _record_sync_log(
     return log
 
 
-async def import_historical_meta_leads(
+def get_extra_meta_accounts() -> List[Dict[str, Any]]:
+    """
+    Parse EXTRA_META_ACCOUNTS_JSON into normalized account dicts:
+    [{"page_id": str, "access_token": str, "form_ids": Optional[List[str]], "field_mappings": Dict[str, str]}].
+    """
+    raw = (settings.EXTRA_META_ACCOUNTS_JSON or "").strip()
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return []
+
+    if isinstance(parsed, dict):
+        parsed = [parsed]
+    if not isinstance(parsed, list):
+        return []
+
+    accounts: List[Dict[str, Any]] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        page_id = str(item.get("page_id") or "").strip()
+        access_token = str(item.get("access_token") or "").strip()
+        if not page_id or not access_token:
+            continue
+        raw_forms = item.get("form_ids")
+        form_ids = (
+            [str(fid).strip() for fid in raw_forms if str(fid).strip()]
+            if isinstance(raw_forms, list)
+            else None
+        )
+        mappings = item.get("field_mappings") if isinstance(item.get("field_mappings"), dict) else {}
+        accounts.append({
+            "page_id": page_id,
+            "access_token": access_token,
+            "form_ids": form_ids,
+            "field_mappings": mappings,
+        })
+    return accounts
+
+
+async def _sync_meta_forms(
     db: Session,
-    integration: MetaIntegration,
-    form_ids: Optional[List[str]] = None,
+    access_token: str,
+    target_forms: List[str],
+    integration_id: Optional[int] = None,
+    field_mappings: Optional[Dict[str, str]] = None,
     since_timestamp: Optional[int] = None,
     until_timestamp: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Fetches historical submissions from Meta for the selected forms and processes them.
-    Sorts deterministically by created_time to preserve round-robin sequence order.
+    Fetch submissions for the given Meta form IDs and process them chronologically.
     """
     start_time = time.time()
-    meta_service = MetaGraphService(access_token=integration.access_token)
-
-    target_forms = form_ids or [f.get("id") for f in integration.selected_forms if isinstance(f, dict) and f.get("id")]
-    if not target_forms and integration.selected_forms:
-        target_forms = [str(f) for f in integration.selected_forms if isinstance(f, (str, int))]
+    meta_service = MetaGraphService(access_token=access_token)
 
     all_raw_leads: List[Dict[str, Any]] = []
     errors: List[str] = []
@@ -264,8 +305,8 @@ async def import_historical_meta_leads(
             db=db,
             raw_lead=raw_lead,
             event_type="historical_import",
-            integration_id=integration.id,
-            field_mappings=integration.field_mappings,
+            integration_id=integration_id,
+            field_mappings=field_mappings,
         )
         if status == "success":
             imported += 1
@@ -276,10 +317,6 @@ async def import_historical_meta_leads(
             if err:
                 errors.append(f"Lead {raw_lead.get('id')}: {err}")
 
-    # Update integration last sync timestamp
-    integration.last_sync_at = datetime.utcnow()
-    db.commit()
-
     duration = round(time.time() - start_time, 2)
     return {
         "total_discovered": len(all_raw_leads),
@@ -289,3 +326,86 @@ async def import_historical_meta_leads(
         "completion_time_seconds": duration,
         "errors": errors,
     }
+
+
+async def import_historical_meta_leads(
+    db: Session,
+    integration: MetaIntegration,
+    form_ids: Optional[List[str]] = None,
+    since_timestamp: Optional[int] = None,
+    until_timestamp: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Fetches historical submissions from Meta for the selected forms and processes them.
+    Sorts deterministically by created_time to preserve round-robin sequence order.
+    """
+    target_forms = form_ids or [f.get("id") for f in integration.selected_forms if isinstance(f, dict) and f.get("id")]
+    if not target_forms and integration.selected_forms:
+        target_forms = [str(f) for f in integration.selected_forms if isinstance(f, (str, int))]
+
+    result = await _sync_meta_forms(
+        db=db,
+        access_token=integration.access_token,
+        target_forms=target_forms,
+        integration_id=integration.id,
+        field_mappings=integration.field_mappings,
+        since_timestamp=since_timestamp,
+        until_timestamp=until_timestamp,
+    )
+
+    # Update integration last sync timestamp
+    integration.last_sync_at = datetime.utcnow()
+    db.commit()
+    return result
+
+
+async def import_extra_meta_accounts(
+    db: Session,
+    skip_page_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Poll and import leads for any extra Meta Pages configured via EXTRA_META_ACCOUNTS_JSON.
+    Auto-discovers forms on each Page when form_ids is omitted.
+    """
+    start_time = time.time()
+    totals = {
+        "total_discovered": 0,
+        "successfully_imported": 0,
+        "duplicates_skipped": 0,
+        "failed": 0,
+        "completion_time_seconds": 0.0,
+        "errors": [],
+    }
+
+    for account in get_extra_meta_accounts():
+        page_id = account["page_id"]
+        if skip_page_id and page_id == skip_page_id:
+            continue
+
+        target_forms = account["form_ids"]
+        if not target_forms:
+            try:
+                forms = await MetaGraphService(access_token=account["access_token"]).get_lead_forms(page_id)
+                target_forms = [str(f.get("id")) for f in forms if isinstance(f, dict) and f.get("id")]
+            except Exception as e:
+                totals["errors"].append(f"Failed to fetch lead forms for extra page {page_id}: {str(e)}")
+                continue
+
+        if not target_forms:
+            continue
+
+        res = await _sync_meta_forms(
+            db=db,
+            access_token=account["access_token"],
+            target_forms=target_forms,
+            integration_id=None,
+            field_mappings=account["field_mappings"],
+        )
+        totals["total_discovered"] += res["total_discovered"]
+        totals["successfully_imported"] += res["successfully_imported"]
+        totals["duplicates_skipped"] += res["duplicates_skipped"]
+        totals["failed"] += res["failed"]
+        totals["errors"].extend(res["errors"])
+
+    totals["completion_time_seconds"] = round(time.time() - start_time, 2)
+    return totals

@@ -7,7 +7,7 @@ from app.core.config import settings
 from app.models.lead import Lead
 from app.models.meta_sync_log import MetaSyncLog
 from app.models.meta_integration import MetaIntegration
-from app.services.import_service import import_historical_meta_leads
+from app.services.import_service import import_historical_meta_leads, import_extra_meta_accounts
 
 
 def test_meta_webhook_verification_handshake(client):
@@ -173,3 +173,46 @@ async def test_retry_failed_imports(client, admin_token, db, agent1_user):
     created_lead = db.query(Lead).filter(Lead.meta_lead_id == "failed_retry_lead_1").first()
     assert created_lead is not None
     assert created_lead.full_name == "Recovered Lead"
+
+
+@pytest.mark.asyncio
+async def test_extra_meta_accounts_auto_discover_and_import(db, agent1_user):
+    """
+    Tests importing leads for an extra Meta Page configured via EXTRA_META_ACCOUNTS_JSON
+    with automatic form discovery and deduplication.
+    """
+    prev_val = settings.EXTRA_META_ACCOUNTS_JSON
+    settings.EXTRA_META_ACCOUNTS_JSON = json.dumps([
+        {"page_id": "extra_page_222", "access_token": "extra_page_token_xyz"}
+    ])
+
+    try:
+        with (
+            patch("app.services.meta_service.MetaGraphService.get_lead_forms", new_callable=AsyncMock) as mock_forms,
+            patch("app.services.meta_service.MetaGraphService.get_form_leads", new_callable=AsyncMock) as mock_leads,
+        ):
+            mock_forms.return_value = [{"id": "extra_form_99", "name": "IG Promo Form"}]
+            mock_leads.return_value = [
+                {
+                    "id": "extra_lead_1",
+                    "page_id": "extra_page_222",
+                    "form_id": "extra_form_99",
+                    "created_time": "2026-12-14T10:00:00+0000",
+                    "field_data": [
+                        {"name": "full_name", "values": ["Extra Page Lead"]},
+                        {"name": "phone_number", "values": ["+15559876543"]},
+                    ],
+                }
+            ]
+
+            res = await import_extra_meta_accounts(db=db, skip_page_id="primary_page_111")
+            assert res["total_discovered"] == 1
+            assert res["successfully_imported"] == 1
+            assert res["errors"] == []
+
+            saved = db.query(Lead).filter(Lead.meta_lead_id == "extra_lead_1").first()
+            assert saved is not None
+            assert saved.full_name == "Extra Page Lead"
+            assert saved.assigned_agent_id == agent1_user.id
+    finally:
+        settings.EXTRA_META_ACCOUNTS_JSON = prev_val

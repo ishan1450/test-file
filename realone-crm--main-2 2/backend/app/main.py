@@ -31,13 +31,13 @@ app.add_middleware(
 
 import asyncio
 from app.models.meta_integration import MetaIntegration
-from app.services.import_service import import_historical_meta_leads
+from app.services.import_service import import_historical_meta_leads, import_extra_meta_accounts
 
 
 async def auto_meta_lead_sync_worker():
     """
     Background worker that runs continuously to auto-sync new leads from Meta Graph API
-    if an active Meta integration is connected.
+    for both the active DB integration and any EXTRA_META_ACCOUNTS_JSON accounts.
     """
     while True:
         try:
@@ -45,8 +45,11 @@ async def auto_meta_lead_sync_worker():
             db = SessionLocal()
             try:
                 integration = db.query(MetaIntegration).filter(MetaIntegration.is_connected == True).first()
+                skip_page_id = None
                 if integration and integration.access_token:
+                    skip_page_id = integration.page_id
                     await import_historical_meta_leads(db=db, integration=integration)
+                await import_extra_meta_accounts(db=db, skip_page_id=skip_page_id)
             finally:
                 db.close()
         except asyncio.CancelledError:

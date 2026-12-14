@@ -33,6 +33,10 @@ class Settings(BaseSettings):
         description="Custom webhook verification token set in Meta App Dashboard"
     )
     META_ACCESS_TOKEN: str = Field(default="", description="Configured System User or Page Access Token")
+    EXTRA_META_ACCOUNTS_JSON: str = Field(
+        default="",
+        description="Optional JSON array of extra Meta Page accounts: [{'page_id': '...', 'access_token': '...', 'form_ids': [...]}]",
+    )
     
     # Temporary, explicitly enabled first-run maintenance controls
     INITIAL_ADMIN_SETUP_ENABLED: bool = False
